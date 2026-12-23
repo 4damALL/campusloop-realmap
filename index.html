@@ -1,0 +1,275 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>CampusLoop Real Map</title>
+
+    <link rel="stylesheet"
+          href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body, #map {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+        }
+
+        .user-marker {
+            width: 20px;
+            height: 20px;
+            background: #2585f5;
+            border: 4px solid white;
+            border-radius: 50%;
+            box-shadow: 0 1px 8px #555;
+        }
+
+        .station-marker {
+            background: #176b4a;
+            color: white;
+            border: 2px solid white;
+            border-radius: 50% 50% 50% 0;
+            width: 34px;
+            height: 34px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transform: rotate(-45deg);
+            box-shadow: 0 2px 6px #777;
+            font-size: 17px;
+        }
+
+        .station-marker span {
+            transform: rotate(45deg);
+        }
+
+        .leaflet-popup-content-wrapper {
+            border-radius: 12px;
+        }
+
+        #status {
+            position: absolute;
+            z-index: 1000;
+            top: 12px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: white;
+            padding: 9px 15px;
+            border-radius: 20px;
+            font-family: Arial;
+            font-size: 12px;
+            box-shadow: 0 2px 8px #999;
+            white-space: nowrap;
+        }
+
+        #locate {
+            position: absolute;
+            z-index: 1000;
+            bottom: 25px;
+            right: 15px;
+            width: 46px;
+            height: 46px;
+            border: none;
+            border-radius: 50%;
+            background: white;
+            font-size: 23px;
+            box-shadow: 0 2px 8px #999;
+        }
+    </style>
+</head>
+
+<body>
+
+<div id="map"></div>
+<div id="status">CampusLoop · Real Map</div>
+<button id="locate" onclick="locateUser()">⌖</button>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+
+    // Approximate campus area.
+    // Replace with verified UMPSA coordinates later.
+    const campusCenter = [3.5409, 103.4260];
+
+    const map = L.map('map', {
+        zoomControl: true
+    }).setView(campusCenter, 17);
+
+    // Real OpenStreetMap tiles
+    L.tileLayer(
+        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        {
+            maxZoom: 19,
+            attribution:
+            '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
+        }
+    ).addTo(map);
+
+    // Station data from current Stations.json
+    // Coordinates are SAMPLE coordinates, not verified.
+    const stations = [
+        {
+            id: "library-courtyard",
+            name: "Library courtyard",
+            lat: 3.54200,
+            lng: 103.42600
+        },
+        {
+            id: "cafeteria-entrance",
+            name: "Cafeteria entrance",
+            lat: 3.54090,
+            lng: 103.42720
+        },
+        {
+            id: "residential-college-hub",
+            name: "Residential college hub",
+            lat: 3.53950,
+            lng: 103.42530
+        },
+        {
+            id: "faculty-block-foyer",
+            name: "Faculty block foyer",
+            lat: 3.54120,
+            lng: 103.42410
+        }
+    ];
+
+    const stationIcon = L.divIcon({
+        className: '',
+        html: '<div class="station-marker"><span>♻</span></div>',
+        iconSize: [34, 34],
+        iconAnchor: [17, 34]
+    });
+
+    stations.forEach(station => {
+
+        const marker = L.marker(
+            [station.lat, station.lng],
+            { icon: stationIcon }
+        ).addTo(map);
+
+        marker.bindPopup(
+            '<b>' + station.name + '</b><br>' +
+            'Recycling Station'
+        );
+
+        marker.on('click', function() {
+            if (window.UnityBridge) {
+                window.UnityBridge.onStationSelected(station.id);
+            }
+        });
+
+    });
+
+    let userMarker = null;
+    let accuracyCircle = null;
+
+    function updateUserLocation(lat, lng, accuracy) {
+
+        const position = [lat, lng];
+
+        if (!userMarker) {
+
+            const userIcon = L.divIcon({
+                className: '',
+                html: '<div class="user-marker"></div>',
+                iconSize: [20, 20],
+                iconAnchor: [10, 10]
+            });
+
+            userMarker = L.marker(
+                position,
+                { icon: userIcon }
+            ).addTo(map);
+
+        } else {
+            userMarker.setLatLng(position);
+        }
+
+        if (accuracyCircle) {
+            map.removeLayer(accuracyCircle);
+        }
+
+        accuracyCircle = L.circle(position, {
+            radius: accuracy || 10,
+            color: '#2585f5',
+            fillOpacity: 0.08
+        }).addTo(map);
+
+        document.getElementById('status').innerText =
+            'Your location · GPS active';
+    }
+
+    function locateUser() {
+
+        if (!navigator.geolocation) {
+            document.getElementById('status').innerText =
+                'GPS not supported';
+            return;
+        }
+
+        navigator.geolocation.getCurrentPosition(
+
+            function(position) {
+
+                updateUserLocation(
+                    position.coords.latitude,
+                    position.coords.longitude,
+                    position.coords.accuracy
+                );
+
+                map.setView(
+                    [
+                        position.coords.latitude,
+                        position.coords.longitude
+                    ],
+                    18
+                );
+
+            },
+
+            function(error) {
+                document.getElementById('status').innerText =
+                    'Location unavailable';
+            },
+
+            {
+                enableHighAccuracy: true,
+                timeout: 15000
+            }
+        );
+    }
+
+    // Functions reserved for Unity GPS integration
+    window.setUnityLocation = function(lat, lng, accuracy) {
+        updateUserLocation(lat, lng, accuracy);
+    };
+
+    window.selectStation = function(id) {
+
+        const station = stations.find(s => s.id === id);
+
+        if (station) {
+            map.setView([station.lat, station.lng], 18);
+        }
+    };
+
+    window.getCampusStations = function() {
+        return stations;
+    };
+
+</script>
+
+</body>
+</html>
