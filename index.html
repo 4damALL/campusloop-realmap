@@ -1,405 +1,221 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="referrer" content="strict-origin-when-cross-origin">
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1.0">
-
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CampusLoop Real Map</title>
 
-    <link rel="stylesheet"
-          href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
 
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        html, body, #map {
-            width: 100%;
-            height: 100%;
-            overflow: hidden;
-        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body, #map { width: 100%; height: 100%; overflow: hidden; }
 
         .user-marker {
-            width: 20px;
-            height: 20px;
-            background: #2585f5;
-            border: 4px solid white;
-            border-radius: 50%;
+            width: 20px; height: 20px; background: #2585f5;
+            border: 4px solid white; border-radius: 50%;
             box-shadow: 0 1px 8px #555;
         }
 
         .station-marker {
-            background: #176b4a;
-            color: white;
-            border: 2px solid white;
-            border-radius: 50% 50% 50% 0;
-            width: 34px;
-            height: 34px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            transform: rotate(-45deg);
-            box-shadow: 0 2px 6px #777;
+            background: #176b4a; color: white; border: 2px solid white;
+            border-radius: 50% 50% 50% 0; width: 34px; height: 34px;
+            display: flex; align-items: center; justify-content: center;
+            transform: rotate(-45deg); box-shadow: 0 2px 6px #777;
             font-size: 17px;
         }
-
-        .station-marker span {
-            transform: rotate(45deg);
-        }
-
-        .leaflet-popup-content-wrapper {
-            border-radius: 12px;
-        }
+        .station-marker span { transform: rotate(45deg); }
+        .leaflet-popup-content-wrapper { border-radius: 12px; }
 
         #status {
-            position: absolute;
-            z-index: 1000;
-            top: 12px;
-            left: 50%;
-            transform: translateX(-50%);
-            background: white;
-            padding: 9px 15px;
-            border-radius: 20px;
-            font-family: Arial;
-            font-size: 12px;
-            box-shadow: 0 2px 8px #999;
-            white-space: nowrap;
+            position: absolute; z-index: 1000; top: 12px; left: 50%;
+            transform: translateX(-50%); background: white; padding: 9px 15px;
+            border-radius: 20px; font-family: Arial, sans-serif; font-size: 12px;
+            box-shadow: 0 2px 8px #999; white-space: nowrap;
         }
 
         #locate {
-            position: absolute;
-            z-index: 1000;
-            bottom: 25px;
-            right: 15px;
-            width: 46px;
-            height: 46px;
-            border: none;
-            border-radius: 50%;
-            background: white;
-            font-size: 23px;
-            box-shadow: 0 2px 8px #999;
-            cursor: pointer;
+            position: absolute; z-index: 1000; bottom: 25px; right: 15px;
+            width: 46px; height: 46px; border: none; border-radius: 50%;
+            background: white; font-size: 23px; box-shadow: 0 2px 8px #999;
         }
     </style>
 </head>
-
 <body>
+    <div id="map"></div>
+    <div id="status">CampusLoop · Waiting for GPS</div>
+    <button id="locate" onclick="locateUser()" aria-label="Locate me">⌖</button>
 
-<div id="map"></div>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // Campus centre is only the initial map view, not a station coordinate.
+        const campusCenter = [3.5409, 103.4260];
 
-<div id="status">CampusLoop · Waiting for GPS</div>
+        const map = L.map('map', { zoomControl: true }).setView(campusCenter, 17);
 
-<button id="locate" onclick="locateUser()">⌖</button>
-
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-
-<script>
-
-    // ==========================================
-    // 1. MAP INITIALIZATION
-    // ==========================================
-
-    const campusCenter = [3.5409, 103.4260];
-
-    const map = L.map('map', {
-        zoomControl: true
-    }).setView(campusCenter, 17);
-
-    L.tileLayer(
-        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-        {
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
             maxZoom: 19,
-            attribution:
-            '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
-        }
-    ).addTo(map);
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
+        }).addTo(map);
 
-
-    // ==========================================
-    // 2. STATION DATA FROM UNITY JSON
-    // ==========================================
-
-    let stations = [];
-
-    const stationMarkersLayer = L.layerGroup().addTo(map);
-
-    const stationIcon = L.divIcon({
-        className: '',
-        html: '<div class="station-marker"><span>♻</span></div>',
-        iconSize: [34, 34],
-        iconAnchor: [17, 34]
-    });
-
-
-    function renderStationMarkers() {
-
-        stationMarkersLayer.clearLayers();
-
-        stations.forEach(station => {
-
-            const marker = L.marker(
-                [
-                    Number(station.latitude),
-                    Number(station.longitude)
-                ],
-                {
-                    icon: stationIcon
-                }
-            );
-
-            const popup = document.createElement('div');
-
-            const title = document.createElement('b');
-            title.textContent = station.stationName;
-
-            const zone = document.createElement('div');
-            zone.textContent = station.zone || 'Recycling Station';
-
-            const description = document.createElement('div');
-            description.textContent = station.description || '';
-
-            popup.appendChild(title);
-            popup.appendChild(zone);
-            popup.appendChild(description);
-
-            marker.bindPopup(popup);
-
-            marker.on('click', function() {
-
-                if (
-                    window.UnityBridge &&
-                    typeof window.UnityBridge.onStationSelected === 'function'
-                ) {
-                    window.UnityBridge.onStationSelected(station.id);
-                }
-
-            });
-
-            marker.addTo(stationMarkersLayer);
-
+        const stationIcon = L.divIcon({
+            className: '',
+            html: '<div class="station-marker"><span>♻</span></div>',
+            iconSize: [34, 34],
+            iconAnchor: [17, 34]
         });
 
-        console.log(
-            'CampusLoop: ' + stations.length + ' stations displayed.'
-        );
-    }
+        const statusElement = document.getElementById('status');
+        let stationMarkers = {};
+        let stations = [];
+        let userMarker = null;
+        let accuracyCircle = null;
+        let lastUnityLocationAt = 0;
 
-
-    // Called by Unity after reading Stations.json
-    window.setCampusStations = function(data) {
-
-        if (!data || !Array.isArray(data.stations)) {
-
-            console.error('Invalid station JSON data');
-
-            document.getElementById('status').innerText =
-                'Station data unavailable';
-
-            return;
+        function setStatus(message) {
+            statusElement.textContent = 'CampusLoop · ' + message;
         }
 
-        stations = data.stations.filter(station => {
+        // Called by Unity with the station records read from Assets/Resources/Stations.json.
+        // Accepts either { stations: [...] } or a direct array.
+        window.setCampusStations = function(payload) {
+            const incoming = Array.isArray(payload) ? payload : (payload && payload.stations);
+            if (!Array.isArray(incoming)) {
+                console.error('CampusLoop: Invalid station data received from Unity.');
+                setStatus('Station data error');
+                return;
+            }
 
-            const lat = Number(station.latitude);
-            const lng = Number(station.longitude);
-
-            return (
-                station.id &&
-                station.stationName &&
-                Number.isFinite(lat) &&
-                Number.isFinite(lng) &&
-                lat >= -90 &&
-                lat <= 90 &&
-                lng >= -180 &&
-                lng <= 180
-            );
-
-        });
-
-        renderStationMarkers();
-
-        document.getElementById('status').innerText =
-            stations.length + ' recycling stations loaded';
-
-    };
-
-
-    // ==========================================
-    // 3. USER GPS MARKER
-    // ==========================================
-
-    let userMarker = null;
-    let accuracyCircle = null;
-
-    let lastUserLatitude = null;
-    let lastUserLongitude = null;
-
-    function updateUserLocation(lat, lng, accuracy) {
-
-        lat = Number(lat);
-        lng = Number(lng);
-        accuracy = Number(accuracy);
-
-        if (
-            !Number.isFinite(lat) ||
-            !Number.isFinite(lng) ||
-            lat < -90 ||
-            lat > 90 ||
-            lng < -180 ||
-            lng > 180
-        ) {
-            console.error('Invalid GPS coordinates');
-            return;
-        }
-
-        const position = [lat, lng];
-
-        lastUserLatitude = lat;
-        lastUserLongitude = lng;
-
-        if (!userMarker) {
-
-            const userIcon = L.divIcon({
-                className: '',
-                html: '<div class="user-marker"></div>',
-                iconSize: [20, 20],
-                iconAnchor: [10, 10]
+            stations = incoming.filter(function(station) {
+                return station &&
+                    typeof station.id === 'string' &&
+                    typeof station.name === 'string' &&
+                    Number.isFinite(Number(station.lat)) &&
+                    Number.isFinite(Number(station.lng));
             });
 
-            userMarker = L.marker(
-                position,
-                {
-                    icon: userIcon,
-                    zIndexOffset: 1000
-                }
-            ).addTo(map);
+            Object.keys(stationMarkers).forEach(function(id) {
+                map.removeLayer(stationMarkers[id]);
+            });
+            stationMarkers = {};
 
-            userMarker.bindPopup('Your current location');
+            stations.forEach(function(station) {
+                const lat = Number(station.lat);
+                const lng = Number(station.lng);
+                const marker = L.marker([lat, lng], { icon: stationIcon }).addTo(map);
 
-        } else {
+                const popup = '<b>' + escapeHtml(station.name) + '</b><br>' +
+                    escapeHtml(station.zone || 'Campus') + '<br>Recycling Station';
+                marker.bindPopup(popup);
+                marker.on('click', function() {
+                    if (window.UnityBridge &&
+                        typeof window.UnityBridge.onStationSelected === 'function') {
+                        window.UnityBridge.onStationSelected(station.id);
+                    }
+                });
 
-            userMarker.setLatLng(position);
+                stationMarkers[station.id] = marker;
+            });
 
+            setStatus(stations.length + ' stations loaded from Stations.json');
+            console.log('CampusLoop: ' + stations.length + ' station markers loaded from Unity JSON.');
+        };
+
+        function escapeHtml(value) {
+            return String(value).replace(/[&<>"']/g, function(char) {
+                return ({
+                    '&': '&amp;', '<': '&lt;', '>': '&gt;',
+                    '"': '&quot;', "'": '&#39;'
+                })[char];
+            });
         }
 
-        if (accuracyCircle) {
+        // Called by CampusLoopApp.cs using the phone's native Unity GPS.
+        window.setUnityLocation = function(lat, lng, accuracy) {
+            lat = Number(lat);
+            lng = Number(lng);
+            accuracy = Number(accuracy);
 
-            map.removeLayer(accuracyCircle);
+            if (!Number.isFinite(lat) || !Number.isFinite(lng) ||
+                Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+                setStatus('Invalid GPS coordinates');
+                return;
+            }
 
-        }
+            lastUnityLocationAt = Date.now();
+            updateUserLocation(lat, lng, accuracy);
+            setStatus('GPS active · ±' + Math.round(accuracy || 0) + ' m');
+        };
 
-        if (Number.isFinite(accuracy) && accuracy > 0) {
+        window.setUnityLocationStatus = function(message) {
+            // Do not overwrite a recent successful GPS fix with a stale waiting message.
+            if (lastUnityLocationAt && Date.now() - lastUnityLocationAt < 3000) return;
+            setStatus(message || 'Waiting for GPS');
+        };
 
+        function updateUserLocation(lat, lng, accuracy) {
+            const position = [lat, lng];
+
+            if (!userMarker) {
+                const userIcon = L.divIcon({
+                    className: '',
+                    html: '<div class="user-marker"></div>',
+                    iconSize: [20, 20],
+                    iconAnchor: [10, 10]
+                });
+                userMarker = L.marker(position, { icon: userIcon }).addTo(map);
+            } else {
+                userMarker.setLatLng(position);
+            }
+
+            if (accuracyCircle) map.removeLayer(accuracyCircle);
             accuracyCircle = L.circle(position, {
-
-                radius: accuracy,
+                radius: Number.isFinite(accuracy) && accuracy > 0 ? accuracy : 10,
                 color: '#2585f5',
-                fillColor: '#2585f5',
-                fillOpacity: 0.08,
-                weight: 2
-
+                fillOpacity: 0.08
             }).addTo(map);
-
         }
 
-        document.getElementById('status').innerText =
-            'GPS active · Accuracy ±' +
-            (Number.isFinite(accuracy) ? Math.round(accuracy) : '?') +
-            ' m';
+        // Browser GPS fallback for testing the page outside the Unity APK.
+        function locateUser() {
+            if (!navigator.geolocation) {
+                setStatus('GPS not supported by this browser');
+                return;
+            }
 
-    }
-
-
-    // ==========================================
-    // 4. RECEIVE GPS FROM UNITY
-    // ==========================================
-
-    window.setUnityLocation = function(lat, lng, accuracy) {
-
-        updateUserLocation(lat, lng, accuracy);
-
-    };
-
-
-    // ==========================================
-    // 5. RECENTER USER LOCATION
-    // ==========================================
-
-    function locateUser() {
-
-        if (
-            lastUserLatitude !== null &&
-            lastUserLongitude !== null
-        ) {
-
-            map.setView(
-                [
-                    lastUserLatitude,
-                    lastUserLongitude
-                ],
-                18
+            setStatus('Requesting GPS permission');
+            navigator.geolocation.getCurrentPosition(
+                function(position) {
+                    updateUserLocation(
+                        position.coords.latitude,
+                        position.coords.longitude,
+                        position.coords.accuracy
+                    );
+                    setStatus('GPS active · ±' + Math.round(position.coords.accuracy) + ' m');
+                    map.setView([position.coords.latitude, position.coords.longitude], 18);
+                },
+                function(error) {
+                    const messages = {
+                        1: 'Location permission denied',
+                        2: 'GPS position unavailable',
+                        3: 'GPS request timed out'
+                    };
+                    setStatus(messages[error.code] || 'Location unavailable');
+                },
+                { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
             );
-
-            return;
         }
 
-        document.getElementById('status').innerText =
-            'Waiting for Unity GPS...';
+        // Functions available to Unity / browser debugging.
+        window.selectStation = function(id) {
+            const station = stations.find(function(item) { return item.id === id; });
+            if (station) map.setView([Number(station.lat), Number(station.lng)], 18);
+        };
 
-    }
-
-
-    // ==========================================
-    // 6. SELECT STATION FROM UNITY
-    // ==========================================
-
-    window.selectStation = function(id) {
-
-        const station = stations.find(
-            s => s.id === id
-        );
-
-        if (station) {
-
-            map.setView(
-                [
-                    Number(station.latitude),
-                    Number(station.longitude)
-                ],
-                18
-            );
-
-        }
-
-    };
-
-
-    // ==========================================
-    // 7. RETURN STATION DATA
-    // ==========================================
-
-    window.getCampusStations = function() {
-
-        return stations;
-
-    };
-
-
-    // ==========================================
-    // 8. MAP READY
-    // ==========================================
-
-    window.campusLoopMapReady = true;
-
-    console.log('CampusLoop Real Map initialized.');
-
-</script>
-
+        window.getCampusStations = function() {
+            return stations;
+        };
+    </script>
 </body>
 </html>
