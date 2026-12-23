@@ -26,16 +26,6 @@
             font-size: 17px;
         }
         .station-marker span { transform: rotate(45deg); }
-
-        .dest-marker {
-            background: #e63946; color: white; border: 3px solid white;
-            border-radius: 50% 50% 50% 0; width: 36px; height: 36px;
-            display: flex; align-items: center; justify-content: center;
-            transform: rotate(-45deg); box-shadow: 0 2px 8px #333;
-            font-size: 18px;
-        }
-        .dest-marker span { transform: rotate(45deg); }
-
         .leaflet-popup-content-wrapper { border-radius: 12px; }
 
         #status {
@@ -49,12 +39,7 @@
             position: absolute; z-index: 1000; bottom: 25px; right: 15px;
             width: 46px; height: 46px; border: none; border-radius: 50%;
             background: white; font-size: 23px; box-shadow: 0 2px 8px #999;
-            cursor: pointer;
         }
-
-        /* Mini-map mode: sembunyikan UI controls */
-        body.minimap-mode #status { display: none; }
-        body.minimap-mode #locate  { display: none; }
     </style>
 </head>
 <body>
@@ -64,6 +49,7 @@
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script>
+        // Campus centre is only the initial map view, not a station coordinate.
         const campusCenter = [3.5409, 103.4260];
 
         const map = L.map('map', { zoomControl: true }).setView(campusCenter, 17);
@@ -80,28 +66,19 @@
             iconAnchor: [17, 34]
         });
 
-        const destIcon = L.divIcon({
-            className: '',
-            html: '<div class="dest-marker"><span>♻</span></div>',
-            iconSize: [36, 36],
-            iconAnchor: [18, 36]
-        });
-
         const statusElement = document.getElementById('status');
-        let stationMarkers  = {};
-        let stations        = [];
-        let userMarker      = null;
-        let accuracyCircle  = null;
-        let destMarker      = null;
-        let routeLine       = null;
+        let stationMarkers = {};
+        let stations = [];
+        let userMarker = null;
+        let accuracyCircle = null;
         let lastUnityLocationAt = 0;
-        let isMiniMap       = false;
 
         function setStatus(message) {
             statusElement.textContent = 'CampusLoop · ' + message;
         }
 
-        // ─── Receive station list from Unity ───────────────────────────────
+        // Called by Unity with the station records read from Assets/Resources/Stations.json.
+        // Accepts either { stations: [...] } or a direct array.
         window.setCampusStations = function(payload) {
             const incoming = Array.isArray(payload) ? payload : (payload && payload.stations);
             if (!Array.isArray(incoming)) {
@@ -141,13 +118,23 @@
                 stationMarkers[station.id] = marker;
             });
 
-            setStatus(stations.length + ' stations loaded');
+            setStatus(stations.length + ' stations loaded from Stations.json');
+            console.log('CampusLoop: ' + stations.length + ' station markers loaded from Unity JSON.');
         };
 
-        // ─── Receive live GPS from Unity ───────────────────────────────────
-        window.setUnityLocation = function(lat, lng, heading, accuracy) {
-            lat      = Number(lat);
-            lng      = Number(lng);
+        function escapeHtml(value) {
+            return String(value).replace(/[&<>"']/g, function(char) {
+                return ({
+                    '&': '&amp;', '<': '&lt;', '>': '&gt;',
+                    '"': '&quot;', "'": '&#39;'
+                })[char];
+            });
+        }
+
+        // Called by CampusLoopApp.cs using the phone's native Unity GPS.
+        window.setUnityLocation = function(lat, lng, accuracy) {
+            lat = Number(lat);
+            lng = Number(lng);
             accuracy = Number(accuracy);
 
             if (!Number.isFinite(lat) || !Number.isFinite(lng) ||
@@ -159,98 +146,13 @@
             lastUnityLocationAt = Date.now();
             updateUserLocation(lat, lng, accuracy);
             setStatus('GPS active · ±' + Math.round(accuracy || 0) + ' m');
-
-            // Kalau ada destination, update route line dari lokasi baru
-            if (destMarker) {
-                drawRouteLine([lat, lng], destMarker.getLatLng());
-            }
-
-            // Mini-map: auto-center pada user setiap update
-            if (isMiniMap) {
-                fitMiniMapBounds();
-            }
         };
 
         window.setUnityLocationStatus = function(message) {
+            // Do not overwrite a recent successful GPS fix with a stale waiting message.
             if (lastUnityLocationAt && Date.now() - lastUnityLocationAt < 3000) return;
             setStatus(message || 'Waiting for GPS');
         };
-
-        // ─── Set destination + draw route line ────────────────────────────
-        // Dipanggil oleh Unity apabila user pilih station dalam AR Finder
-        window.setDestination = function(lat, lng, name) {
-            lat  = Number(lat);
-            lng  = Number(lng);
-            name = name || 'Destination';
-
-            if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-
-            const destLatLng = [lat, lng];
-
-            // Letak atau update destination marker
-            if (destMarker) {
-                destMarker.setLatLng(destLatLng);
-            } else {
-                destMarker = L.marker(destLatLng, { icon: destIcon }).addTo(map);
-            }
-            destMarker.bindPopup('<b>' + escapeHtml(name) + '</b><br>Destination');
-
-            // Draw route line dari user ke destination
-            if (userMarker) {
-                drawRouteLine(userMarker.getLatLng(), destLatLng);
-            }
-
-            fitMiniMapBounds();
-        };
-
-        // ─── Toggle mini-map mode (called when AR page shown/hidden) ──────
-        window.setMiniMapMode = function(enabled) {
-            isMiniMap = !!enabled;
-
-            if (enabled) {
-                document.body.classList.add('minimap-mode');
-                // Disable map drag & scroll untuk mini-map
-                map.dragging.disable();
-                map.touchZoom.disable();
-                map.doubleClickZoom.disable();
-                map.scrollWheelZoom.disable();
-                map.boxZoom.disable();
-                map.keyboard.disable();
-                fitMiniMapBounds();
-            } else {
-                document.body.classList.remove('minimap-mode');
-                // Enable semula untuk Map page
-                map.dragging.enable();
-                map.touchZoom.enable();
-                map.doubleClickZoom.enable();
-                map.scrollWheelZoom.enable();
-                map.boxZoom.enable();
-                map.keyboard.enable();
-            }
-        };
-
-        // ─── Internal helpers ──────────────────────────────────────────────
-        function drawRouteLine(from, to) {
-            if (routeLine) map.removeLayer(routeLine);
-            routeLine = L.polyline([from, to], {
-                color: '#176b4a',
-                weight: 4,
-                opacity: 0.85,
-                dashArray: '8, 8'
-            }).addTo(map);
-        }
-
-        function fitMiniMapBounds() {
-            var points = [];
-            if (userMarker) points.push(userMarker.getLatLng());
-            if (destMarker) points.push(destMarker.getLatLng());
-
-            if (points.length === 2) {
-                map.fitBounds(L.latLngBounds(points), { padding: [24, 24] });
-            } else if (points.length === 1) {
-                map.setView(points[0], 17);
-            }
-        }
 
         function updateUserLocation(lat, lng, accuracy) {
             const position = [lat, lng];
@@ -275,12 +177,13 @@
             }).addTo(map);
         }
 
-        // ─── Browser GPS fallback (untuk test luar Unity) ─────────────────
+        // Browser GPS fallback for testing the page outside the Unity APK.
         function locateUser() {
             if (!navigator.geolocation) {
                 setStatus('GPS not supported by this browser');
                 return;
             }
+
             setStatus('Requesting GPS permission');
             navigator.geolocation.getCurrentPosition(
                 function(position) {
@@ -304,7 +207,7 @@
             );
         }
 
-        // ─── Functions available to Unity / browser debugging ─────────────
+        // Functions available to Unity / browser debugging.
         window.selectStation = function(id) {
             const station = stations.find(function(item) { return item.id === id; });
             if (station) map.setView([Number(station.lat), Number(station.lng)], 18);
